@@ -1,0 +1,6 @@
+# Netlify 站点配置:仅承载签名反代 Function,无静态页面
+[build]
+  publish = "."
+
+[functions]
+  node_bundler = "esbuild"
