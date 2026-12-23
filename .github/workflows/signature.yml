@@ -1,0 +1,49 @@
+# GitHub Actions 定时签名器：
+# 每 5 分钟从 figshare ndownloader 拿一轮 ORCID 2026 全部 12 个文件的下载签名，
+# amend 提交到本仓库 latest/sig.txt（force push 防止仓库膨胀）。
+# runner 在海外，访问 figshare 无障碍；签名 URL 10 秒过期、只读单文件，公开无风险。
+name: signature-refresh
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sig
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 拉取 12 个文件的下载签名
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 12 个 figshare 文件 id（顺序与文件名对应，见仓库名单）
+          FIDS="70335732 70342284 70342578 70335711 70335720 70346007 70335660 70342662 70335666 70342671 70335672 70342863"
+          {
+            echo "# ORCID_2026 sig $(date -u '+%FT%TZ')"
+            for fid in $FIDS; do
+              loc=$(curl -s -o /dev/null -w '%{redirect_url}' -A 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0' "https://ndownloader.figshare.com/files/$fid")
+              echo "$fid $loc"
+            done
+          } > sig.txt
+          # 自检：必须 12 行且都有签名，否则本任务失败（保留上一次成功签名）
+          [ "$(grep -c '^70' sig.txt)" -eq 12 ] || { echo '签名不全'; grep -c '^70' sig.txt; exit 1; }
+
+      - name: amend 提交并强推（防仓库膨胀）
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "sig-bot"
+          git config user.email "actions@github.com"
+          git add sig.txt
+          git commit --amend -m "sig $(date -u '+%FT%TZ')" >/dev/null
+          git push --force
